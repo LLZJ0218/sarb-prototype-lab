@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="比较 KMeans、正则化 GMM 与自适应 GMM 原型估计的本地实验系统">
+  <title>自适应 GMM 原型实验室</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="vendor/lucide.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar__inner">
+      <a class="brand" href="/" aria-label="自适应 GMM 原型实验室首页">
+        <span class="brand__mark"><i data-lucide="network"></i></span>
+        <span>
+          <strong>Prototype Lab</strong>
+          <small>SARB 原型估计模块</small>
+        </span>
+      </a>
+      <div class="topbar__status">
+        <span class="status-dot" id="serviceDot"></span>
+        <span id="serviceText">正在连接本地服务</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-head">
+      <div>
+        <p class="eyebrow">KMeans · Regularized GMM · Adaptive fallback</p>
+        <h1>自适应 GMM 原型实验室</h1>
+      </div>
+      <div class="head-actions">
+        <label class="button button--quiet file-button" for="csvFile">
+          <i data-lucide="upload"></i>
+          <span>分析 CSV</span>
+          <input id="csvFile" type="file" accept=".csv,text/csv">
+        </label>
+        <button class="button button--quiet" id="exportButton" type="button" disabled>
+          <i data-lucide="download"></i>
+          <span>导出结果</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="control-band" aria-labelledby="experimentControlsTitle">
+      <div class="section-label">
+        <span>实验设置</span>
+        <span id="experimentControlsTitle">12 维四分量混合分布</span>
+      </div>
+      <form id="experimentForm" class="control-grid">
+        <label class="field">
+          <span>特征维度</span>
+          <input id="dimension" type="number" min="2" max="64" value="12">
+        </label>
+        <label class="field">
+          <span>每个样本量重复</span>
+          <input id="repeats" type="number" min="1" max="100" value="8">
+        </label>
+        <label class="field">
+          <span>正则项 r₁（reg_covar）</span>
+          <input id="regLow" type="number" min="0.0001" max="1" step="0.001" value="0.01">
+        </label>
+        <label class="field">
+          <span>正则项 r₂（reg_covar）</span>
+          <input id="regHigh" type="number" min="0.0001" max="1" step="0.001" value="0.05">
+        </label>
+        <label class="field">
+          <span>自适应阈值</span>
+          <input id="minSamples" type="number" min="4" max="4000" value="200">
+        </label>
+        <label class="field field--narrow">
+          <span>CSV 原型数 K</span>
+          <input id="clusterCount" type="number" min="2" max="10" value="4">
+        </label>
+        <button class="button button--primary" id="runButton" type="submit">
+          <i data-lucide="play"></i>
+          <span>运行实验</span>
+        </button>
+      </form>
+      <div class="run-status" id="runStatus" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="runStatusText">正在运行受控实验</span>
+      </div>
+    </section>
+
+    <section class="metrics-band" aria-label="实验结果摘要">
+      <article class="metric metric--kmeans">
+        <span>KMeans 平均 RMSE</span>
+        <strong id="kmeansMetric">—</strong>
+        <small>所有样本量与重复</small>
+      </article>
+      <article class="metric metric--gmm">
+        <span>GMM r₁ 平均 RMSE</span>
+        <strong id="gmmMetric">—</strong>
+        <small>全协方差原型估计</small>
+      </article>
+      <article class="metric metric--adaptive">
+        <span>自适应流程平均 RMSE</span>
+        <strong id="adaptiveMetric">—</strong>
+        <small>小样本退回 KMeans</small>
+      </article>
+      <article class="metric metric--gain">
+        <span>阈值以上 GMM 改善</span>
+        <strong id="gainMetric">—</strong>
+        <small id="elapsedMetric">等待运行</small>
+      </article>
+    </section>
+
+    <section class="workspace" aria-label="实验可视化">
+      <article class="plot-panel">
+        <header class="panel-head">
+          <div>
+            <p class="panel-kicker">主成分平面</p>
+            <h2 id="plotTitle">原型与样本分布</h2>
+          </div>
+          <div class="plot-meta" id="plotMeta">等待数据</div>
+        </header>
+        <div class="plot-wrap">
+          <canvas id="prototypePlot" aria-label="样本与类别原型的主成分投影图"></canvas>
+          <div class="empty-state" id="plotEmpty">运行实验后显示原型分布</div>
+        </div>
+        <footer class="legend">
+          <span><i class="legend-dot legend-dot--point"></i>样本</span>
+          <span><i class="legend-marker legend-marker--truth"></i>真实均值</span>
+          <span><i class="legend-marker legend-marker--gmm"></i>GMM 原型</span>
+          <span><i class="legend-marker legend-marker--kmeans"></i>KMeans 原型</span>
+        </footer>
+      </article>
+
+      <article class="results-panel">
+        <header class="panel-head">
+          <div>
+            <p class="panel-kicker">对照结果</p>
+            <h2>原型均值 RMSE</h2>
+          </div>
+          <span class="scope-tag">受控特征实验</span>
+        </header>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>N</th>
+                <th>KMeans</th>
+                <th>GMM r₁</th>
+                <th>GMM r₂</th>
+                <th>自适应</th>
+                <th>变化</th>
+              </tr>
+            </thead>
+            <tbody id="resultBody">
+              <tr><td colspan="6" class="table-empty">等待实验运行</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="decision-box">
+          <div class="decision-box__title">
+            <i data-lucide="git-fork"></i>
+            <span>当前自适应选择</span>
+          </div>
+          <strong id="adaptiveMethod">—</strong>
+          <p id="uploadMeta">N &lt; 阈值时使用 KMeans；其余情况优先使用全协方差 GMM。</p>
+        </div>
+      </article>
+    </section>
+
+    <section class="method-band">
+      <div>
+        <p class="panel-kicker">方法说明</p>
+        <h2>从距离质心到概率原型</h2>
+      </div>
+      <div class="method-copy">
+        <p>KMeans 以欧氏距离形成硬划分。GMM 同时估计分量权重、均值与协方差，更适合不等权和方向不同的类别分布。自适应流程在样本不足或拟合不稳定时退回 KMeans。</p>
+        <p class="scope-note">本系统验证的是论文中的原型估计机制，不报告尚未执行的 MS-COCO 端到端 mAP。</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <span>SARB Prototype Lab · Local demo</span>
+    <span>Python · NumPy · scikit-learn</span>
+  </footer>
+</body>
+</html>
